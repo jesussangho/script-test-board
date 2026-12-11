@@ -180,7 +180,7 @@ function move(id,refId,after){
 }
 const step=(id,d)=>{const l=filteredTargets(),n=l[l.findIndex(t=>t.id===id)+d];if(n)move(id,n.id,d>0)};
 let dragId=null;
-const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',os:t.os??(t.cat==='Windows'?'Windows':t.cat==='Unix/Linux'?'Unix/Linux':''),...status[t.id]});
+const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',os:t.os||(t.cat==='Windows'?'Windows':t.cat==='Unix/Linux'?'Unix/Linux':''),...status[t.id]});
 const openCount=id=>errors.filter(e=>e.target===id&&e.state!=='verified').length;
 const label=t=>[t.name,t.ver].filter(Boolean).join(' ')+(t.cat==='DBMS'||t.cat==='WEB/WAS'?' ('+(stOf(t).os||'-')+')':'');
 const nameOf=id=>{const t=allTargets().find(t=>t.id===id);return t?label(t):id};
@@ -195,6 +195,15 @@ function saveStatus(t,patch){
   const next={...stOf(t),...patch};
   status[t.id]=next;render();
   write(()=>db.doc('status/'+t.id).set(patch));
+}
+
+// 버전은 대상 정보라서 targets에 저장
+function saveVer(id,ver){
+  const t=allTargets().find(x=>x.id===id),doc={cat:t.cat,name:t.name,ver,...(t.os?{os:t.os}:{})};
+  const x=extra.find(e=>e.id===id);
+  if(x)Object.assign(x,doc);else extra.push({id,...doc});
+  render();
+  write(()=>db.doc('targets/'+id).set(doc));
 }
 
 function makeRow(t){
@@ -235,7 +244,9 @@ function makeRow(t){
   const cat=el('td',null,'nowrap'),name=el('span'),edit=el('button','수정','nowrap');
   edit.style.marginLeft='6px';edit.onclick=()=>openTarget(t.id);
   const osTd=el('td');osTd.append(os);
-  const nameTd=el('td',null,'nowrap'),ver=el('td');nameTd.append(name,edit);tr.append(cat,osTd,nameTd,ver);
+  const nameTd=el('td',null,'nowrap'),verTd=el('td'),ver=el('input');nameTd.append(name,edit);
+  ver.maxLength=40;ver.setAttribute('aria-label',t.name+' 버전');ver.onchange=()=>saveVer(t.id,ver.value.trim());
+  verTd.append(ver);tr.append(cat,osTd,nameTd,verTd);
   [owner,state,date,note].forEach(x=>{const td=el('td');td.append(x);tr.append(td)});
   const td=el('td',null,'nowrap');td.append(btn,' ',count);tr.append(td);
   return {tr,owner,state,date,note,count,btn,cat,name,edit,up,down,os,ver};
@@ -265,13 +276,13 @@ function render(){
   const list=filteredTargets(),body=$('rows');
   const shown=list.map(t=>{
     let r=rowMap.get(t.id);if(!r){r=makeRow(t);rowMap.set(t.id,r)}
-    const v=stOf(t);
-    r.cat.textContent=t.cat;r.name.textContent=t.name;r.ver.textContent=t.ver||'';
-    ['os','owner','state','date','note'].forEach(k=>{const x=r[k];
+    const v={...stOf(t),ver:t.ver||''};
+    r.cat.textContent=t.cat;r.name.textContent=t.name;
+    ['ver','os','owner','state','date','note'].forEach(k=>{const x=r[k];
       if(document.activeElement!==x||x.value===x.dataset.v||x.value===v[k]){if(x.value!==v[k])x.value=v[k];x.dataset.v=v[k]}});
     r.state.className=v.state==='todo'?'':'s-'+v.state;
     const c=openCount(t.id);r.count.textContent=c?'미해결 '+c:'';r.count.className='nowrap'+(c?' s-ng':'');
-    [r.os,r.owner,r.state,r.date,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
+    [r.ver,r.os,r.owner,r.state,r.date,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
     return r.tr;
   });
   if(shown.length!==body.children.length||shown.some((x,i)=>body.children[i]!==x))body.replaceChildren(...shown);

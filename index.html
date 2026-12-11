@@ -10,7 +10,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2025;--fg:#e8eaed;--sub:#9aa3b0;--line:#30353d;--acc:#7ea2ff;--ok:#55c77b;--ng:#ff7b7b;--run:#e7aa4a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Malgun Gothic",sans-serif}
-main{max-width:1400px;margin:0 auto;padding:20px 16px 60px}
+main{max-width:1750px;margin:0 auto;padding:20px 16px 60px}
 h1{font-size:20px;margin:0 0 4px}
 .sub{color:var(--sub);font-size:13px}
 input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
@@ -72,7 +72,8 @@ tr.over td{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 </style>
 <div class="wrap" id="viewT">
   <table>
-    <thead><tr><th>순서</th><th>구분</th><th>OS</th><th>대상</th><th>버전</th><th>담당자</th><th>상태</th><th>테스트일</th><th>비고</th><th>오류</th></tr></thead>
+    <thead><tr><th rowspan="2">순서</th><th rowspan="2">구분</th><th rowspan="2">OS</th><th rowspan="2">대상</th><th rowspan="2">버전</th><th rowspan="2">담당자</th><th rowspan="2">상태</th><th rowspan="2">테스트일</th><th colspan="3">비고</th><th rowspan="2">오류</th></tr>
+      <tr><th>기존 버전</th><th>수정 버전</th><th>메모</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
@@ -180,7 +181,7 @@ function move(id,refId,after){
 }
 const step=(id,d)=>{const l=filteredTargets(),n=l[l.findIndex(t=>t.id===id)+d];if(n)move(id,n.id,d>0)};
 let dragId=null;
-const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',os:t.os||(t.cat==='Windows'?'Windows':t.cat==='Unix/Linux'?'Unix/Linux':''),...status[t.id]});
+const stOf=t=>({owner:'',state:t.def||'todo',date:'',oldVer:'',newVer:'',note:'',os:t.os||(t.cat==='Windows'?'Windows':t.cat==='Unix/Linux'?'Unix/Linux':''),...status[t.id]});
 const openCount=id=>errors.filter(e=>e.target===id&&e.state!=='verified').length;
 const label=t=>[t.name,t.ver].filter(Boolean).join(' ')+(t.cat==='DBMS'||t.cat==='WEB/WAS'?' ('+(stOf(t).os||'-')+')':'');
 const nameOf=id=>{const t=allTargets().find(t=>t.id===id);return t?label(t):id};
@@ -213,7 +214,11 @@ function makeRow(t){
   const owner=el('input');owner.maxLength=40;owner.setAttribute('aria-label',t.name+' 담당자');
   const state=el('select');opts(state,Object.entries(ST));state.setAttribute('aria-label',t.name+' 상태');
   const date=el('input');date.type='date';date.setAttribute('aria-label',t.name+' 테스트일');
-  const note=el('input');note.maxLength=200;note.setAttribute('aria-label',t.name+' 비고');
+  const note=el('input');note.maxLength=200;note.setAttribute('aria-label',t.name+' 메모');
+  const [oldVer,newVer]=[['oldVer','기존 버전'],['newVer','수정 버전']].map(([key,text])=>{
+    const x=el('input');x.maxLength=80;x.setAttribute('aria-label',t.name+' '+text);
+    x.onchange=()=>saveStatus(t,{[key]:x.value.trim()});return x;
+  });
   const count=el('span',null,'nowrap');
   const btn=el('button','+ 오류','nowrap');
   owner.onchange=()=>saveStatus(t,{owner:owner.value.trim()});
@@ -247,9 +252,9 @@ function makeRow(t){
   const nameTd=el('td',null,'nowrap'),verTd=el('td'),ver=el('input');nameTd.append(name,edit);
   ver.maxLength=40;ver.setAttribute('aria-label',t.name+' 버전');ver.onchange=()=>saveVer(t.id,ver.value.trim());
   verTd.append(ver);tr.append(cat,osTd,nameTd,verTd);
-  [owner,state,date,note].forEach(x=>{const td=el('td');td.append(x);tr.append(td)});
+  [owner,state,date,oldVer,newVer,note].forEach(x=>{const td=el('td');td.append(x);tr.append(td)});
   const td=el('td',null,'nowrap');td.append(btn,' ',count);tr.append(td);
-  return {tr,owner,state,date,note,count,btn,cat,name,edit,up,down,os,ver};
+  return {tr,owner,state,date,oldVer,newVer,note,count,btn,cat,name,edit,up,down,os,ver};
 }
 
 function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
@@ -257,7 +262,7 @@ function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6000
 function filteredTargets(){
   const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
   return sorted().filter(t=>{const v=stOf(t);
-    return(!c||t.cat===c)&&(!s||v.state===s)&&(!q||(t.name+' '+(t.ver||'')+' '+v.os+' '+v.owner+' '+v.note).toLowerCase().includes(q))})
+    return(!c||t.cat===c)&&(!s||v.state===s)&&(!q||(t.name+' '+(t.ver||'')+' '+v.os+' '+v.owner+' '+v.oldVer+' '+v.newVer+' '+v.note).toLowerCase().includes(q))})
 }
 function filteredErrors(){
   const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
@@ -278,11 +283,11 @@ function render(){
     let r=rowMap.get(t.id);if(!r){r=makeRow(t);rowMap.set(t.id,r)}
     const v={...stOf(t),ver:t.ver||''};
     r.cat.textContent=t.cat;r.name.textContent=t.name;
-    ['ver','os','owner','state','date','note'].forEach(k=>{const x=r[k];
+    ['ver','os','owner','state','date','oldVer','newVer','note'].forEach(k=>{const x=r[k];
       if(document.activeElement!==x||x.value===x.dataset.v||x.value===v[k]){if(x.value!==v[k])x.value=v[k];x.dataset.v=v[k]}});
     r.state.className=v.state==='todo'?'':'s-'+v.state;
     const c=openCount(t.id);r.count.textContent=c?'미해결 '+c:'';r.count.className='nowrap'+(c?' s-ng':'');
-    [r.ver,r.os,r.owner,r.state,r.date,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
+    [r.ver,r.os,r.owner,r.state,r.date,r.oldVer,r.newVer,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
     return r.tr;
   });
   if(shown.length!==body.children.length||shown.some((x,i)=>body.children[i]!==x))body.replaceChildren(...shown);
@@ -415,8 +420,8 @@ $('xlsx').onclick=async()=>{
   try{
     if(!window.ExcelJS)await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
     const wb=new ExcelJS.Workbook();
-    addSheet(wb,'테스트 현황',[['No',6,1],['구분',12,1],['OS',12,1],['대상',20],['버전',18],['담당자',12,1],['상태',12,1],['테스트일',13,1],['비고',40],['미해결 오류',12,1]],
-      sorted().map((t,i)=>{const v=stOf(t);return[i+1,t.cat,v.os||'-',t.name,t.ver||'',v.owner,ST[v.state],v.date,v.note,openCount(t.id)||'']}),6);
+    addSheet(wb,'테스트 현황',[['No',6,1],['구분',12,1],['OS',12,1],['대상',20],['버전',18],['담당자',12,1],['상태',12,1],['테스트일',13,1],['비고(기존 버전)',28],['비고(수정 버전)',28],['비고(메모)',32],['미해결 오류',12,1]],
+      sorted().map((t,i)=>{const v=stOf(t);return[i+1,t.cat,v.os||'-',t.name,t.ver||'',v.owner,ST[v.state],v.date,v.oldVer,v.newVer,v.note,openCount(t.id)||'']}),6);
     addSheet(wb,'오류 현황',[['No',6,1],['대상',28],['점검항목',12,1],['오류 내용',45],['에러 메시지',45],['조치 내용',40],['조치상태',12,1],['등록자',12,1],['등록일',13,1]],
       [...errors].sort((a,b)=>a.created.localeCompare(b.created)).map((e,i)=>[i+1,nameOf(e.target),e.item,e.content,e.msg,e.action,ES[e.state],e.who,e.created.slice(0,10)]),6);
     const a=document.createElement('a');

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>점검 스크립트 테스트 현황</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--sub:#667080;--line:#e2e5ea;--acc:#2457d6;--ok:#17803d;--ng:#c22f2f;--run:#a86400}
+@media (prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2025;--fg:#e8eaed;--sub:#9aa3b0;--line:#30353d;--acc:#7ea2ff;--ok:#55c77b;--ng:#ff7b7b;--run:#e7aa4a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Malgun Gothic",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--sub);font-size:13px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+button{cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+:disabled{opacity:.55;cursor:default}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:14px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.stat b{display:block;font-size:22px}
+.tabs,.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.tabs button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+.bar .sp{flex:1}
+#notice{display:none;border:1px solid var(--run);border-radius:8px;padding:8px 12px;margin:10px 0}
+</style>
+<h1>점검 스크립트 테스트 현황</h1>
+<div class="sub">담당자·상태를 입력하면 바로 저장됩니다. 누구나 보고 수정할 수 있는 페이지입니다. IP, 계정, 비밀번호, 고객사명은 적지 마세요.</div>
+<div id="notice" role="status"></div>
+<div class="stats" id="stats"></div>
+<div class="tabs">
+  <button id="tabT" class="on">테스트 현황</button>
+  <button id="tabE">오류 현황</button>
+</div>
+<div class="bar">
+  <select id="fCat" aria-label="구분"></select>
+  <select id="fState" aria-label="상태"></select>
+  <input id="fText" placeholder="대상·담당자·오류 검색" aria-label="검색">
+  <span class="sp"></span>
+  <button id="addTarget">+ 대상 추가</button>
+  <button id="restore" hidden>삭제 대상 복원</button>
+  <button id="exp" hidden>백업</button>
+  <button id="imp" hidden>복구</button><input id="impFile" type="file" accept=".json" multiple hidden>
+  <button id="csv">CSV 내려받기</button>
+</div>
+
+<style>
+.wrap{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--sub);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td input{width:100%;min-width:90px}
+.s-run{color:var(--run);border-color:var(--run)}
+.s-ok{color:var(--ok);border-color:var(--ok)}
+.s-ng{color:var(--ng);border-color:var(--ng)}
+.nowrap{white-space:nowrap}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere;min-width:220px}
+.empty{padding:24px;text-align:center;color:var(--sub)}
+</style>
+<div class="wrap" id="viewT">
+  <table>
+    <thead><tr><th>구분</th><th>대상 / 버전</th><th>담당자</th><th>상태</th><th>테스트일</th><th>비고</th><th>오류</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<div class="wrap" id="viewE" hidden>
+  <table>
+    <thead><tr><th>대상</th><th>점검항목</th><th>오류 내용</th><th>조치 내용</th><th>조치상태</th><th>등록</th><th></th></tr></thead>
+    <tbody id="errs"></tbody>
+  </table>
+  <div class="empty" id="noErr">등록된 오류가 없습니다. 테스트 현황의 "+ 오류" 버튼으로 등록하세요.</div>
+</div>
+
+<style>
+dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;width:min(560px,94vw);padding:16px}
+dialog::backdrop{background:#0008}
+dialog label{display:block;margin:8px 0 2px;font-size:12px;color:var(--sub)}
+dialog input,dialog select,dialog textarea{width:100%}
+dialog textarea{min-height:70px;resize:vertical}
+.btns{display:flex;gap:6px;justify-content:flex-end;margin-top:12px}
+.btns .sp{flex:1}
+</style>
+<dialog id="dlgE">
+  <form id="formE">
+    <b id="eTitle"></b>
+    <label for="eItem">점검항목 코드 (예: U-01, W-12, D-05)</label><input id="eItem" maxlength="60">
+    <label for="eContent">오류 내용 *</label><textarea id="eContent" required maxlength="2000" placeholder="어떤 상황에서 무엇이 잘못 나오는지"></textarea>
+    <label for="eMsg">에러 메시지 / 출력 결과</label><textarea id="eMsg" maxlength="4000"></textarea>
+    <label for="eAction">조치 내용</label><textarea id="eAction" maxlength="2000"></textarea>
+    <label for="eState">조치상태</label><select id="eState"></select>
+    <label for="eWho">등록자</label><input id="eWho" maxlength="40">
+    <div class="btns">
+      <button type="button" id="eDel">삭제</button><span class="sp"></span>
+      <button type="button" data-close>취소</button><button class="pri" id="eSave">저장</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlgT">
+  <form id="formT">
+    <b id="tTitle">대상 추가</b>
+    <label for="tCat">구분</label><select id="tCat"></select>
+    <label for="tName">대상 / 버전 *</label><input id="tName" required maxlength="80" placeholder="예: Oracle 19c (Linux)">
+    <div class="btns"><button type="button" id="tDel">삭제</button><span class="sp"></span><button type="button" data-close>취소</button><button class="pri">저장</button></div>
+  </form>
+</dialog>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ↓ Supabase 프로젝트 URL과 publishable 키를 따옴표 안에 붙여넣으세요. (secret 키는 절대 넣지 마세요)
+const SUPABASE_URL='';
+const SUPABASE_KEY='';
+const CATS=['Unix/Linux','Windows','DBMS','WEB/WAS','가상화'];
+const BASE=[];
+const add=(c,id,n,def)=>BASE.push({id,cat:c,name:n,def});
+[['aix72','AIX 7.2'],['hpux1111','HP-UX B.11.11'],['ubuntu2404','Ubuntu 24.04.5'],['rocky98','Rocky 9.8']].forEach(a=>add(CATS[0],...a));
+['2008','2012','2016','2019','2022','2025'].forEach(v=>add(CATS[1],'win'+v,'Windows Server '+v));
+const both=(c,id,n)=>{add(c,id+'-l',n+' (Linux)');add(c,id+'-w',n+' (Windows)')};
+both(CATS[2],'mysql8046','MySQL 8.0.46');
+add(CATS[2],'mssql2022','MSSQL 2022 16.0.1000.6 (Windows)');
+both(CATS[2],'tibero7','Tibero 7');both(CATS[2],'tibero6','Tibero 6');
+both(CATS[2],'maria1011','MariaDB 10.11.18');both(CATS[2],'maria114','MariaDB 11.4.3');
+both(CATS[2],'pg13','PostgreSQL 13.23');both(CATS[2],'pg16','PostgreSQL 16.4');
+both(CATS[2],'db2','DB2 11.5.9.0');
+add(CATS[3],'apache','Apache 2.4.58 (Linux)');
+add(CATS[3],'iis10','IIS 10 (Windows)','ok');
+both(CATS[3],'jeus85','JEUS 8.5');
+add(CATS[3],'tomcat','Tomcat 10.1.16 (Linux)');
+both(CATS[3],'webtob5','WebtoB 5.0 SP0 Fix#4');
+add(CATS[3],'nginx','nginx 1.24.0 (Linux)');
+add(CATS[3],'jboss','JBoss(WildFly) (Linux) - 버전 미기재');
+add(CATS[4],'esxi7','ESXi 7');add(CATS[4],'esxi8','ESXi 8');
+
+const ST={todo:'미착수',run:'진행중',ok:'완료(정상)',ng:'완료(오류)'};
+const ES={open:'미조치',fixing:'수정중',fixed:'수정완료',verified:'재확인 완료'};
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const opts=(sel,list)=>{sel.replaceChildren(...list.map(([v,t])=>{const o=el('option',t);o.value=v;return o}))};
+
+let db=null,ready=false,tab='T';
+let status={},errors=[],extra=[];
+const rowMap=new Map();
+const allTargets=()=>{const m=new Map(BASE.map(t=>[t.id,t]));extra.forEach(x=>m.set(x.id,{...m.get(x.id),...x}));return[...m.values()].filter(t=>t.name)};
+const targets=()=>allTargets().filter(t=>!t.deleted);
+const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',...status[t.id]});
+const openCount=id=>errors.filter(e=>e.target===id&&e.state!=='verified').length;
+const nameOf=id=>(allTargets().find(t=>t.id===id)||{}).name||id;
+
+function notice(msg){const n=$('notice');n.textContent=msg||'';n.style.display=msg?'block':'none'}
+async function write(fn){
+  try{await fn();notice('');return true}
+  catch(e){notice('저장하지 못했습니다. 네트워크를 확인한 뒤 다시 입력해 주세요.');render();return false}
+}
+
+function saveStatus(t,patch){
+  const next={...stOf(t),...patch};
+  status[t.id]=next;render();
+  write(()=>db.doc('status/'+t.id).set(patch));
+}
+
+function makeRow(t){
+  const tr=el('tr');
+  const owner=el('input');owner.maxLength=40;owner.setAttribute('aria-label',t.name+' 담당자');
+  const state=el('select');opts(state,Object.entries(ST));state.setAttribute('aria-label',t.name+' 상태');
+  const date=el('input');date.type='date';date.setAttribute('aria-label',t.name+' 테스트일');
+  const note=el('input');note.maxLength=200;note.setAttribute('aria-label',t.name+' 비고');
+  const count=el('span',null,'nowrap');
+  const btn=el('button','+ 오류','nowrap');
+  owner.onchange=()=>saveStatus(t,{owner:owner.value.trim()});
+  note.onchange=()=>saveStatus(t,{note:note.value.trim()});
+  date.onchange=()=>saveStatus(t,{date:date.value});
+  state.onchange=()=>{
+    const p={state:state.value};
+    if((p.state==='ok'||p.state==='ng')&&!stOf(t).date)p.date=today();
+    saveStatus(t,p);
+  };
+  btn.onclick=()=>openError(t.id);
+  const cat=el('td',null,'nowrap'),name=el('span'),edit=el('button','수정','nowrap');
+  edit.style.marginLeft='6px';edit.onclick=()=>openTarget(t.id);
+  const nameTd=el('td');nameTd.append(name,edit);tr.append(cat,nameTd);
+  [owner,state,date,note].forEach(x=>{const td=el('td');td.append(x);tr.append(td)});
+  const td=el('td',null,'nowrap');td.append(btn,' ',count);tr.append(td);
+  return {tr,owner,state,date,note,count,btn,cat,name,edit};
+}
+
+function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+
+function filteredTargets(){
+  const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
+  return targets().filter(t=>{const v=stOf(t);
+    return(!c||t.cat===c)&&(!s||v.state===s)&&(!q||(t.name+' '+v.owner+' '+v.note).toLowerCase().includes(q))})
+    .sort((a,b)=>CATS.indexOf(a.cat)-CATS.indexOf(b.cat));
+}
+function filteredErrors(){
+  const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
+  return errors.filter(e=>{const t=allTargets().find(x=>x.id===e.target);
+    return(!c||(t&&t.cat===c))&&(!s||e.state===s)&&(!q||[nameOf(e.target),e.item,e.content,e.msg,e.who].join(' ').toLowerCase().includes(q))})
+    .sort((a,b)=>b.created.localeCompare(a.created));
+}
+
+function render(){
+  const all=targets(),n={todo:0,run:0,ok:0,ng:0};
+  all.forEach(t=>n[stOf(t).state]++);
+  const done=n.ok+n.ng;
+  $('stats').replaceChildren(...[['전체 대상',all.length],['진행률',Math.round(done/(all.length||1)*100)+'%'],['미착수',n.todo],['진행중',n.run],['완료(정상)',n.ok],['완료(오류)',n.ng],['미해결 오류',errors.filter(e=>e.state!=='verified').length]]
+    .map(([k,v])=>{const d=el('div',k,'stat');d.append(el('b',v));return d}));
+
+  const list=filteredTargets(),body=$('rows');
+  const shown=list.map(t=>{
+    let r=rowMap.get(t.id);if(!r){r=makeRow(t);rowMap.set(t.id,r)}
+    const v=stOf(t);
+    r.cat.textContent=t.cat;r.name.textContent=t.name;
+    ['owner','state','date','note'].forEach(k=>{const x=r[k];
+      if(document.activeElement!==x||x.value===x.dataset.v||x.value===v[k]){if(x.value!==v[k])x.value=v[k];x.dataset.v=v[k]}});
+    r.state.className=v.state==='todo'?'':'s-'+v.state;
+    const c=openCount(t.id);r.count.textContent=c?'미해결 '+c:'';r.count.className='nowrap'+(c?' s-ng':'');
+    [r.owner,r.state,r.date,r.note,r.btn,r.edit].forEach(x=>x.disabled=!ready);
+    return r.tr;
+  });
+  if(shown.length!==body.children.length||shown.some((x,i)=>body.children[i]!==x))body.replaceChildren(...shown);
+
+  const es=filteredErrors();
+  $('noErr').hidden=es.length>0;
+  $('errs').replaceChildren(...es.map(e=>{
+    const tr=el('tr');
+    tr.append(el('td',nameOf(e.target)),el('td',e.item||'-'),el('td',e.content+(e.msg?'\n\n'+e.msg:''),'pre'),el('td',e.action||'-','pre'),
+      el('td',ES[e.state],'nowrap '+(e.state==='open'?'s-ng':e.state==='verified'?'s-ok':'s-run')),el('td',(e.who||'-')+'\n'+e.created.slice(0,10),'pre'));
+    tr.children[5].style.minWidth='90px';
+    const b=el('button','수정','nowrap');b.onclick=()=>openError(e.target,e);
+    const td=el('td');td.append(b);tr.append(td);return tr;
+  }));
+  $('addTarget').disabled=!ready;
+  $('restore').hidden=!allTargets().some(t=>t.deleted);
+}
+
+let cur=null,armed=false;
+function openError(targetId,e){
+  cur={targetId,e};armed=false;
+  $('formE').reset();
+  $('eTitle').textContent=nameOf(targetId)+(e?' - 오류 수정':' - 오류 등록');
+  $('eItem').value=e?.item||'';$('eContent').value=e?.content||'';$('eMsg').value=e?.msg||'';$('eAction').value=e?.action||'';
+  $('eState').value=e?.state||'open';
+  $('eWho').value=e?e.who:(status[targetId]?.owner||'');
+  $('eDel').hidden=!e;$('eDel').textContent='삭제';
+  $('dlgE').showModal();
+}
+$('formE').onsubmit=async ev=>{
+  ev.preventDefault();
+  const content=$('eContent').value.trim();if(!content)return;
+  const doc={target:cur.targetId,item:$('eItem').value.trim(),content,msg:$('eMsg').value.trim(),action:$('eAction').value.trim(),
+    state:$('eState').value,who:$('eWho').value.trim(),created:cur.e?.created||today()+new Date().toISOString().slice(10)};
+  const id=cur.e?.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  const isNew=!cur.e,tid=cur.targetId;
+  $('eSave').disabled=true;
+  const ok=await write(()=>db.doc('errors/'+id).set(doc));
+  $('eSave').disabled=false;
+  if(!ok){$('eTitle').textContent='저장 실패 - 네트워크를 확인하세요';return}
+  $('dlgE').close();
+  const t=targets().find(x=>x.id===tid);
+  if(isNew&&t&&stOf(t).state==='ok')saveStatus(t,{state:'ng'});
+};
+$('eDel').onclick=async()=>{
+  if(!armed){armed=true;$('eDel').textContent='한 번 더 누르면 삭제';return}
+  if(await write(()=>db.doc('errors/'+cur.e.id).delete()))$('dlgE').close();
+};
+let editId=null,tArmed=false;
+function openTarget(id){
+  editId=id;tArmed=false;$('formT').reset();
+  const t=id&&allTargets().find(x=>x.id===id);
+  $('tTitle').textContent=t?'대상 수정':'대상 추가';
+  if(t){$('tCat').value=t.cat;$('tName').value=t.name}
+  $('tDel').hidden=!t;$('tDel').textContent='삭제';
+  $('dlgT').showModal();
+}
+$('addTarget').onclick=()=>openTarget(null);
+$('formT').onsubmit=async ev=>{
+  ev.preventDefault();
+  const name=$('tName').value.trim();if(!name)return;
+  const id=editId||'x'+Date.now().toString(36);
+  if(await write(()=>db.doc('targets/'+id).set({cat:$('tCat').value,name})))$('dlgT').close();
+};
+$('tDel').onclick=async()=>{
+  if(!tArmed){tArmed=true;$('tDel').textContent='한 번 더 누르면 삭제';return}
+  const t=allTargets().find(x=>x.id===editId);
+  if(await write(()=>db.doc('targets/'+editId).set({cat:t.cat,name:t.name,deleted:true})))$('dlgT').close();
+};
+$('restore').onclick=()=>allTargets().filter(t=>t.deleted).forEach(t=>write(()=>db.doc('targets/'+t.id).set({deleted:false})));
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+
+function setTab(x){
+  tab=x;
+  $('viewT').hidden=x!=='T';$('viewE').hidden=x!=='E';
+  $('tabT').classList.toggle('on',x==='T');$('tabE').classList.toggle('on',x==='E');
+  opts($('fState'),[['','상태 전체'],...Object.entries(x==='T'?ST:ES)]);
+  render();
+}
+$('tabT').onclick=()=>setTab('T');$('tabE').onclick=()=>setTab('E');
+['fCat','fState','fText'].forEach(i=>$(i).oninput=render);
+
+$('csv').onclick=async()=>{
+  const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+  const rows=tab==='T'
+    ?[['구분','대상/버전','담당자','상태','테스트일','비고','미해결 오류'],...filteredTargets().map(t=>{const v=stOf(t);return[t.cat,t.name,v.owner,ST[v.state],v.date,v.note,openCount(t.id)]})]
+    :[['대상','점검항목','오류 내용','에러 메시지','조치 내용','조치상태','등록자','등록일'],...filteredErrors().map(e=>[nameOf(e.target),e.item,e.content,e.msg,e.action,ES[e.state],e.who,e.created.slice(0,10)])];
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
+  a.download=(tab==='T'?'테스트현황_':'오류현황_')+today()+'.csv';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+opts($('fCat'),[['','구분 전체'],...CATS.map(c=>[c,c])]);
+opts($('tCat'),CATS.map(c=>[c,c]));
+opts($('eState'),Object.entries(ES));
+setTab('T');
+
+// 저장소: Supabase (실시간 반영)
+let sb=null,latest={},seq=0,timer=0;
+function show(docs){
+  const st={},er=[],tg=[];
+  for(const [path,data] of Object.entries(docs)){
+    const [c,id]=path.split('/');
+    if(c==='status')st[id]=data;else if(c==='errors')er.push({id,...data});else if(c==='targets')tg.push({id,...data});
+  }
+  status=st;errors=er;extra=tg;ready=true;render();
+}
+const valid=(p,v)=>/^(status|errors|targets)\/[\w-]{1,40}$/.test(p)&&v&&typeof v==='object'
+  &&(!p.startsWith('errors/')||(typeof v.created==='string'&&typeof v.content==='string'&&v.state in ES))
+  &&(!p.startsWith('status/')||v.state===undefined||v.state in ST);
+const check=({data,error})=>{if(error)throw error;return data};
+async function load(){
+  const my=++seq;
+  try{
+    const rows=check(await sb.from('testboard').select('path,data'));
+    if(my!==seq)return;
+    latest=Object.fromEntries(rows.filter(r=>valid(r.path,r.data)).map(r=>[r.path,r.data]));
+    notice('');show(latest);
+  }catch(e){notice('데이터를 불러오지 못했습니다: '+(e.message||e))}
+}
+const refresh=()=>{clearTimeout(timer);timer=setTimeout(load,150)};
+if(SUPABASE_URL&&SUPABASE_KEY&&window.supabase){
+  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  // testboard_merge는 보낸 항목만 덮어쓰므로 다른 사람이 입력한 칸은 유지됩니다.
+  db={doc:path=>({
+    set:async data=>{check(await sb.rpc('testboard_merge',{p_path:path,p_data:data}));refresh()},
+    delete:async()=>{check(await sb.from('testboard').delete().eq('path',path));refresh()}})};
+  notice('불러오는 중입니다…');load();
+  sb.channel('testboard').on('postgres_changes',{event:'*',schema:'public',table:'testboard'},refresh)
+    .subscribe(state=>{if(state==='SUBSCRIBED')refresh()});
+  setInterval(()=>{if(!document.hidden)load()},30000); // 실시간 연결이 끊겼을 때 대비
+  // 백업과 복구
+  $('exp').hidden=$('imp').hidden=false;
+  $('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(latest)],{type:'application/json'}));
+    a.download='백업_'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+  $('imp').onclick=()=>$('impFile').click();
+  $('impFile').onchange=async()=>{
+    try{
+      for(const f of $('impFile').files){
+        for(const [p,v] of Object.entries(JSON.parse(await f.text())))if(valid(p,v))await db.doc(p).set(v);
+      }
+      notice('복구를 완료했습니다.');
+    }catch(e){notice('복구에 실패했습니다. 백업으로 만든 .json 파일인지 확인해 주세요.')}
+    $('impFile').value='';
+  };
+}else notice(window.supabase?'저장소가 연결되지 않았습니다. index.html의 SUPABASE_URL과 SUPABASE_KEY를 입력해 주세요.':'Supabase 라이브러리를 불러오지 못했습니다. 네트워크를 확인해 주세요.');
+</script>
+</body>
+</html>

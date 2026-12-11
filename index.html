@@ -44,6 +44,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-
   <select id="fState" aria-label="상태"></select>
   <input id="fText" placeholder="대상·담당자·오류 검색" aria-label="검색">
   <span class="sp"></span>
+  <button id="delCat" hidden></button>
   <button id="addTarget">+ 대상 추가</button>
   <button id="restore" hidden>삭제 대상 복원</button>
   <button id="exp" hidden>백업</button>
@@ -144,7 +145,7 @@ const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const opts=(sel,list)=>{sel.replaceChildren(...list.map(([v,t])=>{const o=el('option',t);o.value=v;return o}))};
 
-let db=null,ready=false,tab='T';
+let db=null,ready=false,armedCat='',tab='T';
 let status={},errors=[],extra=[];
 const rowMap=new Map();
 const allTargets=()=>{const m=new Map(BASE.map(t=>[t.id,t]));extra.forEach(x=>m.set(x.id,{...m.get(x.id),...x}));return[...m.values()].filter(t=>t.name)};
@@ -237,6 +238,10 @@ function render(){
     const td=el('td');td.append(b);tr.append(td);return tr;
   }));
   $('addTarget').disabled=!ready;
+  const dc=$('fCat').value,dn=targets().filter(t=>t.cat===dc).length;
+  if(armedCat!==dc)armedCat='';
+  $('delCat').hidden=tab!=='T'||!dn;$('delCat').disabled=!ready;
+  $('delCat').textContent=armedCat?'한 번 더 누르면 '+dn+'개 삭제':dc+' 구분 삭제';
   $('restore').hidden=!allTargets().some(t=>t.deleted);
 }
 
@@ -292,6 +297,15 @@ $('tDel').onclick=async()=>{
   if(await write(()=>db.doc('targets/'+editId).set({cat:t.cat,name:t.name,deleted:true})))$('dlgT').close();
 };
 $('restore').onclick=()=>allTargets().filter(t=>t.deleted).forEach(t=>write(()=>db.doc('targets/'+t.id).set({deleted:false})));
+$('delCat').onclick=async()=>{
+  const c=$('fCat').value;
+  if(armedCat!==c){armedCat=c;render();return}
+  armedCat='';
+  const list=targets().filter(t=>t.cat===c);
+  $('fCat').value='';
+  for(const t of list)if(!await write(()=>db.doc('targets/'+t.id).set({cat:t.cat,name:t.name,deleted:true})))break;
+  render();
+};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 
 function setTab(x){

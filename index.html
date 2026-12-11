@@ -10,7 +10,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2025;--fg:#e8eaed;--sub:#9aa3b0;--line:#30353d;--acc:#7ea2ff;--ok:#55c77b;--ng:#ff7b7b;--run:#e7aa4a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Malgun Gothic",sans-serif}
-main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+main{max-width:1400px;margin:0 auto;padding:20px 16px 60px}
 h1{font-size:20px;margin:0 0 4px}
 .sub{color:var(--sub);font-size:13px}
 input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
@@ -72,7 +72,7 @@ tr.over td{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 </style>
 <div class="wrap" id="viewT">
   <table>
-    <thead><tr><th>순서</th><th>구분</th><th>대상 / 버전</th><th>담당자</th><th>상태</th><th>테스트일</th><th>비고</th><th>오류</th></tr></thead>
+    <thead><tr><th>순서</th><th>구분</th><th>OS</th><th>대상</th><th>버전</th><th>담당자</th><th>상태</th><th>테스트일</th><th>비고</th><th>오류</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
@@ -112,7 +112,9 @@ dialog textarea{min-height:70px;resize:vertical}
   <form id="formT">
     <b id="tTitle">대상 추가</b>
     <label for="tCat">구분</label><select id="tCat"></select>
-    <label for="tName">대상 / 버전 *</label><input id="tName" required maxlength="80" placeholder="예: Oracle 19c (Linux)">
+    <label for="tName">대상 *</label><input id="tName" required maxlength="60" placeholder="예: Oracle">
+    <label for="tVer">버전</label><input id="tVer" maxlength="40" placeholder="예: 19c">
+    <label for="tOs">OS</label><select id="tOs"></select>
     <div class="btns"><button type="button" id="tDel">삭제</button><span class="sp"></span><button type="button" data-close>취소</button><button class="pri">저장</button></div>
   </form>
 </dialog>
@@ -124,7 +126,15 @@ const SUPABASE_URL='https://fmmodlqfmizyjfhakpki.supabase.co';
 const SUPABASE_KEY='sb_publishable_jbohiq5XKvyf0u0vfyIZRA_N-znSVgu';
 const CATS=['Unix/Linux','Windows','DBMS','WEB/WAS','가상화'];
 const BASE=[];
-const add=(c,id,n,def)=>BASE.push({id,cat:c,name:n,def});
+const OS={'':'-','Unix/Linux':'Unix/Linux','Windows':'Windows'};
+function split(text){
+  const m=text.match(/\((linux|unix|windows)\)/i),rest=(m?text.replace(m[0],''):text).trim();
+  const v=rest.match(/^(.*?)\s+((?:B\.)?\d.*)$/);
+  const r={name:v?v[1]:rest,ver:v?v[2]:''};
+  if(m)r.os=m[1].toLowerCase()==='windows'?'Windows':'Unix/Linux';
+  return r;
+}
+const add=(c,id,n,def)=>BASE.push({id,cat:c,...split(n),def});
 [['aix72','AIX 7.2'],['hpux1111','HP-UX B.11.11'],['ubuntu2404','Ubuntu 24.04.5'],['rocky98','Rocky 9.8']].forEach(a=>add(CATS[0],...a));
 ['2008','2012','2016','2019','2022','2025'].forEach(v=>add(CATS[1],'win'+v,'Windows Server '+v));
 const both=(c,id,n)=>{add(c,id+'-l',n+' (Linux)');add(c,id+'-w',n+' (Windows)')};
@@ -140,7 +150,7 @@ both(CATS[3],'jeus85','JEUS 8.5');
 add(CATS[3],'tomcat','Tomcat 10.1.16 (Linux)');
 both(CATS[3],'webtob5','WebtoB 5.0 SP0 Fix#4');
 add(CATS[3],'nginx','nginx 1.24.0 (Linux)');
-add(CATS[3],'jboss','JBoss(WildFly) (Linux) - 버전 미기재');
+add(CATS[3],'jboss','JBoss(WildFly) (Linux)');
 add(CATS[4],'esxi7','ESXi 7');add(CATS[4],'esxi8','ESXi 8');
 
 const ST={todo:'미착수',run:'진행중',ok:'완료(정상)',ng:'완료(오류)'};
@@ -152,7 +162,7 @@ const opts=(sel,list)=>{sel.replaceChildren(...list.map(([v,t])=>{const o=el('op
 let db=null,ready=false,armedCat='',tab='T';
 let status={},errors=[],extra=[];
 const rowMap=new Map();
-const allTargets=()=>{const m=new Map(BASE.map(t=>[t.id,t]));extra.forEach(x=>m.set(x.id,{...m.get(x.id),...x}));return[...m.values()].filter(t=>t.name)};
+const allTargets=()=>{const m=new Map(BASE.map(t=>[t.id,t]));extra.forEach(x=>m.set(x.id,{...m.get(x.id),...x,...(x.name!==undefined&&x.ver===undefined?split(x.name):{})}));return[...m.values()].filter(t=>t.name)};
 const targets=()=>allTargets().filter(t=>!t.deleted);
 const sorted=()=>{const key=new Map(allTargets().map((t,i)=>[t.id,t.order??CATS.indexOf(t.cat)*1000+i]));
   return targets().map(t=>({...t,key:key.get(t.id)})).sort((a,b)=>a.key-b.key)};
@@ -170,9 +180,10 @@ function move(id,refId,after){
 }
 const step=(id,d)=>{const l=filteredTargets(),n=l[l.findIndex(t=>t.id===id)+d];if(n)move(id,n.id,d>0)};
 let dragId=null;
-const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',...status[t.id]});
+const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',os:t.os??(t.cat==='Windows'?'Windows':t.cat==='Unix/Linux'?'Unix/Linux':''),...status[t.id]});
 const openCount=id=>errors.filter(e=>e.target===id&&e.state!=='verified').length;
-const nameOf=id=>(allTargets().find(t=>t.id===id)||{}).name||id;
+const label=t=>[t.name,t.ver].filter(Boolean).join(' ')+(t.cat==='DBMS'||t.cat==='WEB/WAS'?' ('+(stOf(t).os||'-')+')':'');
+const nameOf=id=>{const t=allTargets().find(t=>t.id===id);return t?label(t):id};
 
 function notice(msg){const n=$('notice');n.textContent=msg||'';n.style.display=msg?'block':'none'}
 async function write(fn){
@@ -188,6 +199,8 @@ function saveStatus(t,patch){
 
 function makeRow(t){
   const tr=el('tr');
+  const os=el('select');opts(os,Object.entries(OS));os.setAttribute('aria-label',t.name+' OS');
+  os.onchange=()=>saveStatus(t,{os:os.value});
   const owner=el('input');owner.maxLength=40;owner.setAttribute('aria-label',t.name+' 담당자');
   const state=el('select');opts(state,Object.entries(ST));state.setAttribute('aria-label',t.name+' 상태');
   const date=el('input');date.type='date';date.setAttribute('aria-label',t.name+' 테스트일');
@@ -221,10 +234,11 @@ function makeRow(t){
   };
   const cat=el('td',null,'nowrap'),name=el('span'),edit=el('button','수정','nowrap');
   edit.style.marginLeft='6px';edit.onclick=()=>openTarget(t.id);
-  const nameTd=el('td');nameTd.append(name,edit);tr.append(cat,nameTd);
+  const osTd=el('td');osTd.append(os);
+  const nameTd=el('td',null,'nowrap'),ver=el('td');nameTd.append(name,edit);tr.append(cat,osTd,nameTd,ver);
   [owner,state,date,note].forEach(x=>{const td=el('td');td.append(x);tr.append(td)});
   const td=el('td',null,'nowrap');td.append(btn,' ',count);tr.append(td);
-  return {tr,owner,state,date,note,count,btn,cat,name,edit,up,down};
+  return {tr,owner,state,date,note,count,btn,cat,name,edit,up,down,os,ver};
 }
 
 function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
@@ -232,7 +246,7 @@ function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6000
 function filteredTargets(){
   const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
   return sorted().filter(t=>{const v=stOf(t);
-    return(!c||t.cat===c)&&(!s||v.state===s)&&(!q||(t.name+' '+v.owner+' '+v.note).toLowerCase().includes(q))})
+    return(!c||t.cat===c)&&(!s||v.state===s)&&(!q||(t.name+' '+(t.ver||'')+' '+v.os+' '+v.owner+' '+v.note).toLowerCase().includes(q))})
 }
 function filteredErrors(){
   const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
@@ -252,12 +266,12 @@ function render(){
   const shown=list.map(t=>{
     let r=rowMap.get(t.id);if(!r){r=makeRow(t);rowMap.set(t.id,r)}
     const v=stOf(t);
-    r.cat.textContent=t.cat;r.name.textContent=t.name;
-    ['owner','state','date','note'].forEach(k=>{const x=r[k];
+    r.cat.textContent=t.cat;r.name.textContent=t.name;r.ver.textContent=t.ver||'';
+    ['os','owner','state','date','note'].forEach(k=>{const x=r[k];
       if(document.activeElement!==x||x.value===x.dataset.v||x.value===v[k]){if(x.value!==v[k])x.value=v[k];x.dataset.v=v[k]}});
     r.state.className=v.state==='todo'?'':'s-'+v.state;
     const c=openCount(t.id);r.count.textContent=c?'미해결 '+c:'';r.count.className='nowrap'+(c?' s-ng':'');
-    [r.owner,r.state,r.date,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
+    [r.os,r.owner,r.state,r.date,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
     return r.tr;
   });
   if(shown.length!==body.children.length||shown.some((x,i)=>body.children[i]!==x))body.replaceChildren(...shown);
@@ -316,7 +330,7 @@ function openTarget(id){
   editId=id;tArmed=false;$('formT').reset();
   const t=id&&allTargets().find(x=>x.id===id);
   $('tTitle').textContent=t?'대상 수정':'대상 추가';
-  if(t){$('tCat').value=t.cat;$('tName').value=t.name}
+  if(t){$('tCat').value=t.cat;$('tName').value=t.name;$('tVer').value=t.ver||'';$('tOs').value=t.os||''}
   $('tDel').hidden=!t;$('tDel').textContent='삭제';
   $('dlgT').showModal();
 }
@@ -325,12 +339,11 @@ $('formT').onsubmit=async ev=>{
   ev.preventDefault();
   const name=$('tName').value.trim();if(!name)return;
   const id=editId||'x'+Date.now().toString(36);
-  if(await write(()=>db.doc('targets/'+id).set({cat:$('tCat').value,name})))$('dlgT').close();
+  if(await write(()=>db.doc('targets/'+id).set({cat:$('tCat').value,name,ver:$('tVer').value.trim(),os:$('tOs').value})))$('dlgT').close();
 };
 $('tDel').onclick=async()=>{
   if(!tArmed){tArmed=true;$('tDel').textContent='한 번 더 누르면 삭제';return}
-  const t=allTargets().find(x=>x.id===editId);
-  if(await write(()=>db.doc('targets/'+editId).set({cat:t.cat,name:t.name,deleted:true})))$('dlgT').close();
+  if(await write(()=>db.doc('targets/'+editId).set({deleted:true})))$('dlgT').close();
 };
 $('restore').onclick=()=>allTargets().filter(t=>t.deleted).forEach(t=>write(()=>db.doc('targets/'+t.id).set({deleted:false})));
 $('delCat').onclick=async()=>{
@@ -339,7 +352,7 @@ $('delCat').onclick=async()=>{
   armedCat='';
   const list=targets().filter(t=>t.cat===c);
   $('fCat').value='';
-  for(const t of list)if(!await write(()=>db.doc('targets/'+t.id).set({cat:t.cat,name:t.name,deleted:true})))break;
+  for(const t of list)if(!await write(()=>db.doc('targets/'+t.id).set({deleted:true})))break;
   render();
 };
 $('resetOrder').onclick=async()=>{
@@ -360,7 +373,7 @@ $('tabT').onclick=()=>setTab('T');$('tabE').onclick=()=>setTab('E');
 $('csv').onclick=async()=>{
   const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
   const rows=tab==='T'
-    ?[['구분','대상/버전','담당자','상태','테스트일','비고','미해결 오류'],...filteredTargets().map(t=>{const v=stOf(t);return[t.cat,t.name,v.owner,ST[v.state],v.date,v.note,openCount(t.id)]})]
+    ?[['구분','OS','대상','버전','담당자','상태','테스트일','비고','미해결 오류'],...filteredTargets().map(t=>{const v=stOf(t);return[t.cat,v.os,t.name,t.ver,v.owner,ST[v.state],v.date,v.note,openCount(t.id)]})]
     :[['대상','점검항목','오류 내용','에러 메시지','조치 내용','조치상태','등록자','등록일'],...filteredErrors().map(e=>[nameOf(e.target),e.item,e.content,e.msg,e.action,ES[e.state],e.who,e.created.slice(0,10)])];
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
@@ -370,6 +383,7 @@ $('csv').onclick=async()=>{
 
 opts($('fCat'),[['','구분 전체'],...CATS.map(c=>[c,c])]);
 opts($('tCat'),CATS.map(c=>[c,c]));
+opts($('tOs'),Object.entries(OS));
 opts($('eState'),Object.entries(ES));
 setTab('T');
 

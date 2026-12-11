@@ -46,6 +46,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-
   <span class="sp"></span>
   <button id="delCat" hidden></button>
   <button id="resetOrder" hidden>순서 초기화</button>
+  <button id="clearBtn">초기화</button>
   <button id="addTarget">+ 대상 추가</button>
   <button id="restore" hidden>삭제 대상 복원</button>
   <button id="exp" hidden>백업</button>
@@ -93,6 +94,8 @@ dialog input,dialog select,dialog textarea{width:100%}
 dialog textarea{min-height:70px;resize:vertical}
 .btns{display:flex;gap:6px;justify-content:flex-end;margin-top:12px}
 .btns .sp{flex:1}
+dialog label.chk{font-size:14px;color:var(--fg);margin:8px 0}
+dialog .chk input{width:auto;margin-right:6px}
 </style>
 <dialog id="dlgE">
   <form id="formE">
@@ -107,6 +110,17 @@ dialog textarea{min-height:70px;resize:vertical}
       <button type="button" id="eDel">삭제</button><span class="sp"></span>
       <button type="button" data-close>취소</button><button class="pri" id="eSave">저장</button>
     </div>
+  </form>
+</dialog>
+<dialog id="dlgC">
+  <form id="formC">
+    <b>초기화</b>
+    <div class="sub" id="cScope"></div>
+    <label class="chk"><input type="checkbox" id="cState"> 상태 (미착수로 변경, 테스트일 삭제)</label>
+    <label class="chk"><input type="checkbox" id="cNote"> 비고 (기존 버전, 수정 버전, 메모)</label>
+    <label class="chk"><input type="checkbox" id="cErr"> 오류 (등록된 오류 삭제)</label>
+    <div class="sub">담당자, OS, 대상, 버전은 그대로 둡니다. 지우기 전에 백업 파일(.json)을 자동으로 내려받으며, "복구" 버튼으로 되돌릴 수 있습니다.</div>
+    <div class="btns"><button type="button" data-close>취소</button><button class="pri" id="cRun" disabled>초기화</button></div>
   </form>
 </dialog>
 <dialog id="dlgT">
@@ -303,6 +317,7 @@ function render(){
     const td=el('td');td.append(b);tr.append(td);return tr;
   }));
   $('addTarget').disabled=!ready;
+  $('clearBtn').hidden=tab!=='T';$('clearBtn').disabled=!ready;
   $('resetOrder').hidden=tab!=='T'||!extra.some(x=>x.order!=null);
   const dc=$('fCat').value,dn=targets().filter(t=>t.cat===dc).length;
   if(armedCat!==dc)armedCat='';
@@ -373,6 +388,47 @@ $('delCat').onclick=async()=>{
 };
 $('resetOrder').onclick=async()=>{
   for(const x of extra.filter(x=>x.order!=null))if(!await write(()=>db.doc('targets/'+x.id).set({order:null})))break;
+};
+// 초기화: 화면에 보이는 대상의 상태·비고·오류를 지움
+let clearIds=[],cArmed=false;
+const filtered=()=>!!($('fCat').value||$('fState').value||$('fText').value.trim());
+const clearErrors=()=>errors.filter(e=>!filtered()||clearIds.includes(e.target));
+function cLabel(){
+  cArmed=false;$('cRun').textContent='초기화';
+  $('cRun').disabled=!($('cState').checked||$('cNote').checked||$('cErr').checked);
+}
+$('clearBtn').onclick=()=>{
+  $('formC').reset();clearIds=filteredTargets().map(t=>t.id);cLabel();
+  $('cScope').textContent=(filtered()?'지금 화면에 걸러진 대상 ':'전체 대상 ')+clearIds.length+'개, 오류 '+clearErrors().length+'건';
+  $('dlgC').showModal();
+};
+['cState','cNote','cErr'].forEach(i=>$(i).onchange=cLabel);
+$('formC').onsubmit=async ev=>{
+  ev.preventDefault();
+  if(!cArmed){cArmed=true;$('cRun').textContent='한 번 더 누르면 삭제';return}
+  const doState=$('cState').checked,doNote=$('cNote').checked,errs=$('cErr').checked?clearErrors():[];
+  const backup={},jobs=[];
+  for(const t of targets().filter(t=>clearIds.includes(t.id))){
+    const v=stOf(t),patch={};
+    if(doState&&(v.state!=='todo'||v.date))Object.assign(patch,{state:'todo',date:''});
+    if(doNote&&(v.oldVer||v.newVer||v.note))Object.assign(patch,{oldVer:'',newVer:'',note:''});
+    const keys=Object.keys(patch);
+    if(!keys.length)continue;
+    backup['status/'+t.id]=Object.fromEntries(keys.map(k=>[k,v[k]]));
+    jobs.push(()=>db.doc('status/'+t.id).set(patch));
+  }
+  for(const {id,...data} of errs){backup['errors/'+id]=data;jobs.push(()=>db.doc('errors/'+id).delete())}
+  $('dlgC').close();
+  if(!jobs.length){notice('초기화할 내용이 없습니다.');return}
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
+  a.download='초기화전_백업_'+today()+'_'+new Date().toTimeString().slice(0,8).replace(/:/g,'')+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  $('clearBtn').disabled=true;
+  let done=0;
+  for(const job of jobs){if(!await write(job))break;done++}
+  render();
+  if(done===jobs.length)notice('초기화했습니다. 되돌리려면 "복구"에서 방금 받은 백업 파일을 선택하세요.');
 };
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 

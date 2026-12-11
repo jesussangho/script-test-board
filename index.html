@@ -45,6 +45,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-
   <input id="fText" placeholder="대상·담당자·오류 검색" aria-label="검색">
   <span class="sp"></span>
   <button id="delCat" hidden></button>
+  <button id="resetOrder" hidden>순서 초기화</button>
   <button id="addTarget">+ 대상 추가</button>
   <button id="restore" hidden>삭제 대상 복원</button>
   <button id="exp" hidden>백업</button>
@@ -64,11 +65,14 @@ td input{width:100%;min-width:90px}
 .s-ng{color:var(--ng);border-color:var(--ng)}
 .nowrap{white-space:nowrap}
 .pre{white-space:pre-wrap;overflow-wrap:anywhere;min-width:220px}
+.grip{cursor:grab;color:var(--sub);padding:0 4px;user-select:none}
+.ord button{padding:1px 6px;margin-left:2px}
+tr.over td{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 .empty{padding:24px;text-align:center;color:var(--sub)}
 </style>
 <div class="wrap" id="viewT">
   <table>
-    <thead><tr><th>구분</th><th>대상 / 버전</th><th>담당자</th><th>상태</th><th>테스트일</th><th>비고</th><th>오류</th></tr></thead>
+    <thead><tr><th>순서</th><th>구분</th><th>대상 / 버전</th><th>담당자</th><th>상태</th><th>테스트일</th><th>비고</th><th>오류</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
@@ -150,6 +154,22 @@ let status={},errors=[],extra=[];
 const rowMap=new Map();
 const allTargets=()=>{const m=new Map(BASE.map(t=>[t.id,t]));extra.forEach(x=>m.set(x.id,{...m.get(x.id),...x}));return[...m.values()].filter(t=>t.name)};
 const targets=()=>allTargets().filter(t=>!t.deleted);
+const sorted=()=>{const key=new Map(allTargets().map((t,i)=>[t.id,t.order??CATS.indexOf(t.cat)*1000+i]));
+  return targets().map(t=>({...t,key:key.get(t.id)})).sort((a,b)=>a.key-b.key)};
+// 옮긴 행 하나만 저장: 앞뒤 행의 중간값을 순서로 지정
+function move(id,refId,after){
+  if(!ready||id===refId)return;
+  const me=allTargets().find(t=>t.id===id),list=sorted().filter(t=>t.id!==id),i=list.findIndex(t=>t.id===refId);
+  if(!me||i<0)return;
+  const pos=after?i+1:i,p=list[pos-1],n=list[pos];
+  const order=p&&n?(p.key+n.key)/2:p?p.key+1:n.key-1;
+  const x=extra.find(e=>e.id===id);
+  if(x)x.order=order;else extra.push({id,order});
+  render();
+  write(()=>db.doc('targets/'+id).set({order}));
+}
+const step=(id,d)=>{const l=filteredTargets(),n=l[l.findIndex(t=>t.id===id)+d];if(n)move(id,n.id,d>0)};
+let dragId=null;
 const stOf=t=>({owner:'',state:t.def||'todo',date:'',note:'',...status[t.id]});
 const openCount=id=>errors.filter(e=>e.target===id&&e.state!=='verified').length;
 const nameOf=id=>(allTargets().find(t=>t.id===id)||{}).name||id;
@@ -183,21 +203,36 @@ function makeRow(t){
     saveStatus(t,p);
   };
   btn.onclick=()=>openError(t.id);
+  const grip=el('span','⠿','grip'),up=el('button','▲'),down=el('button','▼'),ord=el('td',null,'nowrap ord');
+  grip.title='끌어서 이동';up.setAttribute('aria-label',t.name+' 위로');down.setAttribute('aria-label',t.name+' 아래로');
+  up.onclick=()=>step(t.id,-1);down.onclick=()=>step(t.id,1);
+  ord.append(grip,up,down);tr.append(ord);
+  // 손잡이를 잡았을 때만 끌 수 있게 해서 입력칸의 글자 선택을 방해하지 않음
+  grip.onmousedown=()=>{tr.draggable=ready};grip.onmouseup=()=>{tr.draggable=false};
+  tr.ondragstart=e=>{dragId=t.id;e.dataTransfer.setData('text/plain',t.id);e.dataTransfer.effectAllowed='move'};
+  tr.ondragend=()=>{dragId=null;tr.draggable=false};
+  tr.ondragover=e=>{if(dragId){e.preventDefault();tr.classList.add('over')}};
+  tr.ondragleave=()=>tr.classList.remove('over');
+  tr.ondrop=e=>{
+    e.preventDefault();tr.classList.remove('over');
+    if(!dragId)return;
+    const ids=filteredTargets().map(x=>x.id);
+    move(dragId,t.id,ids.indexOf(dragId)<ids.indexOf(t.id));
+  };
   const cat=el('td',null,'nowrap'),name=el('span'),edit=el('button','수정','nowrap');
   edit.style.marginLeft='6px';edit.onclick=()=>openTarget(t.id);
   const nameTd=el('td');nameTd.append(name,edit);tr.append(cat,nameTd);
   [owner,state,date,note].forEach(x=>{const td=el('td');td.append(x);tr.append(td)});
   const td=el('td',null,'nowrap');td.append(btn,' ',count);tr.append(td);
-  return {tr,owner,state,date,note,count,btn,cat,name,edit};
+  return {tr,owner,state,date,note,count,btn,cat,name,edit,up,down};
 }
 
 function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 
 function filteredTargets(){
   const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
-  return targets().filter(t=>{const v=stOf(t);
+  return sorted().filter(t=>{const v=stOf(t);
     return(!c||t.cat===c)&&(!s||v.state===s)&&(!q||(t.name+' '+v.owner+' '+v.note).toLowerCase().includes(q))})
-    .sort((a,b)=>CATS.indexOf(a.cat)-CATS.indexOf(b.cat));
 }
 function filteredErrors(){
   const c=$('fCat').value,s=$('fState').value,q=$('fText').value.trim().toLowerCase();
@@ -222,7 +257,7 @@ function render(){
       if(document.activeElement!==x||x.value===x.dataset.v||x.value===v[k]){if(x.value!==v[k])x.value=v[k];x.dataset.v=v[k]}});
     r.state.className=v.state==='todo'?'':'s-'+v.state;
     const c=openCount(t.id);r.count.textContent=c?'미해결 '+c:'';r.count.className='nowrap'+(c?' s-ng':'');
-    [r.owner,r.state,r.date,r.note,r.btn,r.edit].forEach(x=>x.disabled=!ready);
+    [r.owner,r.state,r.date,r.note,r.btn,r.edit,r.up,r.down].forEach(x=>x.disabled=!ready);
     return r.tr;
   });
   if(shown.length!==body.children.length||shown.some((x,i)=>body.children[i]!==x))body.replaceChildren(...shown);
@@ -238,6 +273,7 @@ function render(){
     const td=el('td');td.append(b);tr.append(td);return tr;
   }));
   $('addTarget').disabled=!ready;
+  $('resetOrder').hidden=tab!=='T'||!extra.some(x=>x.order!=null);
   const dc=$('fCat').value,dn=targets().filter(t=>t.cat===dc).length;
   if(armedCat!==dc)armedCat='';
   $('delCat').hidden=tab!=='T'||!dn;$('delCat').disabled=!ready;
@@ -305,6 +341,9 @@ $('delCat').onclick=async()=>{
   $('fCat').value='';
   for(const t of list)if(!await write(()=>db.doc('targets/'+t.id).set({cat:t.cat,name:t.name,deleted:true})))break;
   render();
+};
+$('resetOrder').onclick=async()=>{
+  for(const x of extra.filter(x=>x.order!=null))if(!await write(()=>db.doc('targets/'+x.id).set({order:null})))break;
 };
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 

@@ -50,7 +50,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-
   <button id="restore" hidden>삭제 대상 복원</button>
   <button id="exp" hidden>백업</button>
   <button id="imp" hidden>복구</button><input id="impFile" type="file" accept=".json" multiple hidden>
-  <button id="csv">CSV 내려받기</button>
+  <button id="xlsx">엑셀 내려받기</button>
 </div>
 
 <style>
@@ -381,15 +381,50 @@ function setTab(x){
 $('tabT').onclick=()=>setTab('T');$('tabE').onclick=()=>setTab('E');
 ['fCat','fState','fText'].forEach(i=>$(i).oninput=render);
 
-$('csv').onclick=async()=>{
-  const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
-  const rows=tab==='T'
-    ?[['구분','OS','대상','버전','담당자','상태','테스트일','비고','미해결 오류'],...filteredTargets().map(t=>{const v=stOf(t);return[t.cat,v.os,t.name,t.ver,v.owner,ST[v.state],v.date,v.note,openCount(t.id)]})]
-    :[['대상','점검항목','오류 내용','에러 메시지','조치 내용','조치상태','등록자','등록일'],...filteredErrors().map(e=>[nameOf(e.target),e.item,e.content,e.msg,e.action,ES[e.state],e.who,e.created.slice(0,10)])];
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
-  a.download=(tab==='T'?'테스트현황_':'오류현황_')+today()+'.csv';
-  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+// 엑셀(.xlsx) 내보내기: 화면의 필터와 관계없이 전체를 화면 순서대로 저장
+const loadScript=src=>new Promise((ok,ng)=>{const t=document.createElement('script');t.src=src;t.onload=ok;t.onerror=()=>{t.remove();ng(new Error('load'))};document.head.append(t)});
+const FONT='맑은 고딕',line={style:'thin',color:{argb:'FFBFC5CF'}};
+const fill=argb=>({type:'pattern',pattern:'solid',fgColor:{argb}});
+const COLOR={'완료(정상)':'FFE2F3E6','완료(오류)':'FFFBE3E3','진행중':'FFFDF0D5','미조치':'FFFBE3E3','수정중':'FFFDF0D5','수정완료':'FFFDF0D5','재확인 완료':'FFE2F3E6'};
+function addSheet(wb,title,cols,rows,stateCol){
+  const ws=wb.addWorksheet(title,{views:[{state:'frozen',ySplit:3}],
+    pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'3:3',margins:{left:.4,right:.4,top:.5,bottom:.5,header:.2,footer:.2}}});
+  ws.columns=cols.map(c=>({width:c[1]}));
+  ws.mergeCells(1,1,1,cols.length);
+  Object.assign(ws.getCell(1,1),{value:'점검 스크립트 '+title,font:{name:FONT,size:15,bold:true}});
+  ws.getRow(1).height=26;
+  ws.getCell(2,1).value='작성일 '+today()+'  /  '+rows.length+'건';
+  ws.getCell(2,1).font={name:FONT,size:9,color:{argb:'FF667080'}};
+  [cols.map(c=>c[0]),...rows].forEach((r,n)=>{
+    const row=ws.getRow(n+3);
+    cols.forEach((c,k)=>{
+      const cell=row.getCell(k+1),head=n===0;
+      cell.value=r[k]??'';
+      cell.font={name:FONT,size:10,bold:head,color:{argb:head?'FFFFFFFF':'FF1B1F24'}};
+      cell.border={top:line,left:line,bottom:line,right:line};
+      cell.alignment={vertical:'middle',horizontal:head||c[2]?'center':'left',wrapText:true};
+      if(head)cell.fill=fill('FF2F4A7A');
+      else if(k===stateCol&&COLOR[r[k]])cell.fill=fill(COLOR[r[k]]);
+    });
+    if(n===0)row.height=20;
+  });
+  ws.autoFilter={from:{row:3,column:1},to:{row:3+rows.length,column:cols.length}};
+}
+$('xlsx').onclick=async()=>{
+  const btn=$('xlsx');btn.disabled=true;
+  try{
+    if(!window.ExcelJS)await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+    const wb=new ExcelJS.Workbook();
+    addSheet(wb,'테스트 현황',[['No',6,1],['구분',12,1],['OS',12,1],['대상',20],['버전',18],['담당자',12,1],['상태',12,1],['테스트일',13,1],['비고',40],['미해결 오류',12,1]],
+      sorted().map((t,i)=>{const v=stOf(t);return[i+1,t.cat,v.os||'-',t.name,t.ver||'',v.owner,ST[v.state],v.date,v.note,openCount(t.id)||'']}),6);
+    addSheet(wb,'오류 현황',[['No',6,1],['대상',28],['점검항목',12,1],['오류 내용',45],['에러 메시지',45],['조치 내용',40],['조치상태',12,1],['등록자',12,1],['등록일',13,1]],
+      [...errors].sort((a,b)=>a.created.localeCompare(b.created)).map((e,i)=>[i+1,nameOf(e.target),e.item,e.content,e.msg,e.action,ES[e.state],e.who,e.created.slice(0,10)]),6);
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download='점검스크립트_테스트현황_'+today()+'.xlsx';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }catch(e){notice('엑셀 파일을 만들지 못했습니다. 네트워크를 확인한 뒤 다시 눌러 주세요.')}
+  btn.disabled=false;
 };
 
 opts($('fCat'),[['','구분 전체'],...CATS.map(c=>[c,c])]);
